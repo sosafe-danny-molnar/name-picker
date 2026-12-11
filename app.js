@@ -4,7 +4,38 @@
   const canvas = $('wheel');
   const ctx = canvas.getContext('2d');
   const STORAGE_KEY = 'name-picker:v1';
-  const colors = ['#a3283d', '#1f7a57', '#2a4390', '#b07410', '#14707a', '#7a2f6e'];
+  const light = '#ffffff', dark = '#08203a';
+  // Wheel slices ({ bg, ink }) and confetti per theme. The page colours live in style.css.
+  const THEMES = {
+    default: {
+      slices: ['#a3283d', '#1f7a57', '#2a4390', '#b07410', '#14707a', '#7a2f6e'].map(bg => ({ bg, ink: light })),
+      confetti: ['#ffc857', '#ffd67e', '#ffffff', '#e0475c', '#2fa377', '#6f8cff', '#b07410']
+    },
+    argentina: {
+      slices: [{ bg: '#74acdf', ink: dark }, { bg: '#ffffff', ink: dark }, { bg: '#f6b40e', ink: '#2a1a00' }],
+      confetti: ['#74acdf', '#9cc6ec', '#ffffff', '#f6b40e', '#ffd36a']
+    },
+    portugal: {
+      slices: [{ bg: '#d62839', ink: light }, { bg: '#0b7a3e', ink: light }, { bg: '#f4c430', ink: '#2a1a00' }],
+      confetti: ['#d62839', '#ff5d6c', '#0b7a3e', '#2fb36b', '#f4c430', '#ffffff']
+    },
+    hungary: {
+      slices: [{ bg: '#ce2939', ink: light }, { bg: '#ffffff', ink: '#14301f' }, { bg: '#477050', ink: light }],
+      confetti: ['#ce2939', '#ff7b87', '#ffffff', '#477050', '#6fb487']
+    }
+  };
+  let theme = 'default';
+  const palette = () => THEMES[theme];
+  const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // Cycle the palette, but never let the last slice match the first one (odd counts would wrap into the same colour).
+  function sliceStyle(i, total) {
+    const list = palette().slices;
+    let k = i % list.length;
+    if (i === total - 1 && i > 0 && k === 0 && list.length > 2) {
+      k = [...list.keys()].find(n => n !== (i - 1) % list.length && n !== 0);
+    }
+    return list[k];
+  }
   let names = [], absent = new Set(), history = [], rotation = 0, busy = false;
   let stats = {}; // picks per name; kept in memory, saved only when "Remember my list" is on
   let animation;
@@ -16,10 +47,17 @@
     return { names: unique.slice(0, 100), duplicates: all.length - unique.length, overflow: unique.length > 100 };
   }
 
+  function applyTheme(next) {
+    theme = THEMES[next] ? next : 'default';
+    if (theme === 'default') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.dataset.theme = theme;
+    document.querySelectorAll('.theme-btn').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.theme === theme)));
+  }
+
   function persist() {
     try {
       if ($('remember').checked) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ names, absent: [...absent], noRepeat: $('no-repeat').checked, stats }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ names, absent: [...absent], noRepeat: $('no-repeat').checked, stats, theme }));
       } else localStorage.removeItem(STORAGE_KEY);
       $('storage-note').textContent = '';
     } catch {
@@ -32,14 +70,16 @@
     const total = entries.length || 8;
     const step = Math.PI * 2 / total;
     ctx.clearRect(0, 0, 1000, 1000);
+    const lineColor = cssVar('--bg'), emptyColor = cssVar('--surface-2');
     for (let i = 0; i < total; i++) {
+      const slice = sliceStyle(i, total);
       const start = -Math.PI / 2 + step * i;
       ctx.beginPath(); ctx.moveTo(500, 500); ctx.arc(500, 500, 500, start, start + step); ctx.closePath();
-      ctx.fillStyle = entries.length ? colors[i % colors.length] : '#26397f'; ctx.fill();
-      ctx.strokeStyle = '#14224f'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = entries.length ? slice.bg : emptyColor; ctx.fill();
+      ctx.strokeStyle = lineColor; ctx.lineWidth = 4; ctx.stroke();
       if (entries.length) {
         ctx.save(); ctx.translate(500, 500); ctx.rotate(start + step / 2);
-        ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = slice.ink;
         ctx.font = `700 ${total > 30 ? 30 : total > 16 ? 42 : total > 8 ? 56 : 66}px system-ui, sans-serif`;
         let label = entries[i];
         while (ctx.measureText(label).width > 340 && label.length > 1) label = label.slice(0, -1);
@@ -114,7 +154,6 @@
   // Silent celebration: a short confetti burst on a full-screen canvas.
   const confettiCanvas = $('confetti');
   const confettiCtx = confettiCanvas.getContext('2d');
-  const confettiColors = ['#ffc857', '#ffd67e', '#ffffff', '#e0475c', '#2fa377', '#6f8cff', '#b07410'];
   let confettiFrame;
 
   function stopConfetti() {
@@ -128,6 +167,7 @@
     const w = window.innerWidth, h = window.innerHeight;
     confettiCanvas.width = w * dpr; confettiCanvas.height = h * dpr;
     confettiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const confettiColors = palette().confetti;
     const rand = (min, max) => min + Math.random() * (max - min);
     const burst = (x, y, count, spread) => Array.from({ length: count }, () => {
       const angle = -Math.PI / 2 + rand(-spread, spread);
@@ -208,6 +248,11 @@
     $('result').textContent = names.length ? 'Give it a spin' : 'Add your people';
     persist(); render();
   }
+  document.querySelectorAll('.theme-btn').forEach(btn => btn.addEventListener('click', () => {
+    // Clicking the active flag again goes back to the default colours.
+    applyTheme(theme === btn.dataset.theme ? 'default' : btn.dataset.theme);
+    persist(); draw();
+  }));
   $('names').addEventListener('input', updateNames);
   $('no-repeat').addEventListener('change', () => { persist(); render(); });
   $('rig').addEventListener('change', render);
@@ -224,6 +269,7 @@
       absent = new Set(Array.isArray(saved.absent) ? saved.absent.filter(name => names.includes(name)) : []);
       const savedStats = saved.stats && typeof saved.stats === 'object' ? saved.stats : {};
       stats = Object.fromEntries(names.filter(name => Number.isInteger(savedStats[name]) && savedStats[name] > 0).map(name => [name, savedStats[name]]));
+      applyTheme(typeof saved.theme === 'string' && Object.hasOwn(THEMES, saved.theme) ? saved.theme : 'default');
       $('names').value = names.join('\n'); $('remember').checked = true; $('no-repeat').checked = saved.noRepeat !== false;
       $('result-label').textContent = 'WELCOME BACK'; $('result').textContent = names.length ? 'Give it a spin' : 'Add your people';
     }
