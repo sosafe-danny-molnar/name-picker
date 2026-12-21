@@ -4,27 +4,33 @@
   const canvas = $('wheel');
   const ctx = canvas.getContext('2d');
   const STORAGE_KEY = 'name-picker:v1';
+  const THEME_KEY = 'name-picker:theme'; // appearance only (no names), so it is kept even when "Remember my list" is off
   const light = '#ffffff', dark = '#08203a';
   // Wheel slices ({ bg, ink }) and confetti per theme. The page colours live in style.css.
   const THEMES = {
     default: {
+      name: 'Ember',
       slices: ['#a3283d', '#1f7a57', '#2a4390', '#b07410', '#14707a', '#7a2f6e'].map(bg => ({ bg, ink: light })),
       confetti: ['#ffc857', '#ffd67e', '#ffffff', '#e0475c', '#2fa377', '#6f8cff', '#b07410']
     },
     argentina: {
+      name: 'Albiceleste',
       slices: [{ bg: '#74acdf', ink: dark }, { bg: '#ffffff', ink: dark }, { bg: '#f6b40e', ink: '#2a1a00' }],
       confetti: ['#74acdf', '#9cc6ec', '#ffffff', '#f6b40e', '#ffd36a']
     },
     portugal: {
+      name: 'Fado',
       slices: [{ bg: '#d62839', ink: light }, { bg: '#0b7a3e', ink: light }, { bg: '#f4c430', ink: '#2a1a00' }],
       confetti: ['#d62839', '#ff5d6c', '#0b7a3e', '#2fb36b', '#f4c430', '#ffffff']
     },
     hungary: {
+      name: 'Paprika',
       slices: [{ bg: '#ce2939', ink: light }, { bg: '#ffffff', ink: '#14301f' }, { bg: '#477050', ink: light }],
       confetti: ['#ce2939', '#ff7b87', '#ffffff', '#477050', '#6fb487']
     }
   };
-  let theme = 'default';
+  let theme = 'default'; // the palette on screen
+  let themeMode = 'default'; // what the picker is set to: a theme key, or 'random'
   const palette = () => THEMES[theme];
   const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   // Cycle the palette, but never let the last slice match the first one (odd counts would wrap into the same colour).
@@ -48,17 +54,33 @@
     return { names: unique.slice(0, 100), duplicates: all.length - unique.length, overflow: unique.length > 100 };
   }
 
+  const validMode = mode => mode === 'random' || Object.hasOwn(THEMES, mode);
+
   function applyTheme(next) {
-    theme = THEMES[next] ? next : 'default';
+    theme = Object.hasOwn(THEMES, next) ? next : 'default';
     if (theme === 'default') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.dataset.theme = theme;
-    document.querySelectorAll('.theme-btn').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.theme === theme)));
+  }
+
+  // 'random' picks any theme. Choosing it again re-rolls to a different one (avoid = the theme on screen).
+  function setThemeMode(mode, reroll) {
+    themeMode = validMode(mode) ? mode : 'default';
+    if (themeMode === 'random') {
+      const options = Object.keys(THEMES).filter(key => !reroll || key !== theme);
+      applyTheme(options[randomIndex(options.length)]);
+    } else applyTheme(themeMode);
+    document.querySelectorAll('.theme-btn').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.theme === themeMode)));
+    $('theme-note').textContent = themeMode === 'random' ? `Random colours: ${THEMES[theme].name}` : `Colours: ${THEMES[theme].name}`;
+  }
+
+  function persistTheme() {
+    try { localStorage.setItem(THEME_KEY, themeMode); } catch { /* Appearance is optional. */ }
   }
 
   function persist() {
     try {
       if ($('remember').checked) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ names, absent: [...absent], noRepeat: $('no-repeat').checked, stats, theme }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ names, absent: [...absent], noRepeat: $('no-repeat').checked, stats }));
       } else localStorage.removeItem(STORAGE_KEY);
       $('storage-note').textContent = '';
     } catch {
@@ -254,9 +276,8 @@
     persist(); render();
   }
   document.querySelectorAll('.theme-btn').forEach(btn => btn.addEventListener('click', () => {
-    // Clicking the active flag again goes back to the default colours.
-    applyTheme(theme === btn.dataset.theme ? 'default' : btn.dataset.theme);
-    persist(); draw();
+    setThemeMode(btn.dataset.theme, true);
+    persistTheme(); draw();
   }));
   $('names').addEventListener('input', updateNames);
   $('no-repeat').addEventListener('change', () => { persist(); render(); });
@@ -267,6 +288,7 @@
   $('clear').addEventListener('click', () => { $('names').value = ''; absent.clear(); history = []; stats = {}; updateNames(); });
   $('reset').addEventListener('click', () => { history = []; $('result-label').textContent = 'A BRAND NEW ROUND'; $('result').textContent = names.length ? 'Who’s next?' : 'Add your people'; render(); });
 
+  let startMode = 'default';
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (saved && Array.isArray(saved.names)) {
@@ -274,10 +296,15 @@
       absent = new Set(Array.isArray(saved.absent) ? saved.absent.filter(name => names.includes(name)) : []);
       const savedStats = saved.stats && typeof saved.stats === 'object' ? saved.stats : {};
       stats = Object.fromEntries(names.filter(name => Number.isInteger(savedStats[name]) && savedStats[name] > 0).map(name => [name, savedStats[name]]));
-      applyTheme(typeof saved.theme === 'string' && Object.hasOwn(THEMES, saved.theme) ? saved.theme : 'default');
+      if (typeof saved.theme === 'string' && Object.hasOwn(THEMES, saved.theme)) startMode = saved.theme; // older saves kept the theme here
       $('names').value = names.join('\n'); $('remember').checked = true; $('no-repeat').checked = saved.noRepeat !== false;
       $('result-label').textContent = 'WELCOME BACK'; $('result').textContent = names.length ? 'Give it a spin' : 'Add your people';
     }
   } catch { /* Storage is optional; the picker still works without it. */ }
+  try {
+    const savedMode = localStorage.getItem(THEME_KEY);
+    if (savedMode && validMode(savedMode)) startMode = savedMode;
+  } catch { /* Storage is optional. */ }
+  setThemeMode(startMode, false);
   render();
 })();
