@@ -118,9 +118,13 @@
     const entries = available();
     const active = names.filter(name => !absent.has(name));
     $('count').textContent = `${names.length} ${names.length === 1 ? 'person' : 'people'}`;
+    // "Last one standing": a round with several people where exactly one is still waiting for their turn.
+    const lastOne = !busy && $('no-repeat').checked && entries.length === 1 && active.length > 1;
     $('pick').disabled = busy || !entries.length;
-    $('pick').firstChild.textContent = busy ? 'Picking… ' : 'Pick someone ';
-    $('remaining').textContent = !names.length ? 'Add at least one name to get rolling.' : !active.length ? 'Everyone’s away. Check a name to include them.' : !entries.length ? 'Everyone’s had a turn. Start fresh for another round.' : $('no-repeat').checked ? `${entries.length} of ${active.length} people left this round` : `${active.length} ${active.length === 1 ? 'person' : 'people'} in the mix · repeats allowed`;
+    $('pick').firstChild.textContent = busy ? 'Picking… ' : lastOne ? 'Reveal the last one ' : 'Pick someone ';
+    $('wheel-hub').classList.toggle('inactive', $('pick').disabled);
+    $('wheel-hub').classList.toggle('pulse', lastOne);
+    $('remaining').textContent = !names.length ? 'Add at least one name to get rolling.' : !active.length ? 'Everyone’s away. Check a name to include them.' : !entries.length ? 'Everyone’s had a turn. Start fresh for another round.' : lastOne ? `Only ${entries[0]} is left. Spin to wrap up the round.` : $('no-repeat').checked ? `${entries.length} of ${active.length} people left this round` : `${active.length} ${active.length === 1 ? 'person' : 'people'} in the mix · repeats allowed`;
     $('people').replaceChildren(...names.map(name => {
       const label = document.createElement('label');
       label.className = `person${absent.has(name) ? ' absent' : ''}${history.includes(name) ? ' picked' : ''}`;
@@ -279,6 +283,8 @@
     setThemeMode(btn.dataset.theme, true);
     persistTheme(); draw();
   }));
+  // The hub in the middle of the wheel is a mouse and touch shortcut for the Pick button (which stays the keyboard route).
+  $('wheel-hub').addEventListener('click', () => { if (!$('pick').disabled) $('pick').click(); });
   $('names').addEventListener('input', updateNames);
   $('no-repeat').addEventListener('change', () => { persist(); render(); });
   $('rig').addEventListener('change', render);
