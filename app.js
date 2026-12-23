@@ -96,8 +96,12 @@
     const lineColor = cssVar('--bg'), emptyColor = cssVar('--surface-2');
     for (let i = 0; i < total; i++) {
       const slice = sliceStyle(i, total);
-      const start = -Math.PI / 2 + step * i;
-      ctx.beginPath(); ctx.moveTo(500, 500); ctx.arc(500, 500, 500, start, start + step); ctx.closePath();
+      // A lone name is a plain disc with its label upright at the pointer (no seam line).
+      const single = entries.length === 1;
+      const start = (single ? 0 : -Math.PI / 2) + step * i;
+      ctx.beginPath();
+      if (single) ctx.arc(500, 500, 500, 0, Math.PI * 2);
+      else { ctx.moveTo(500, 500); ctx.arc(500, 500, 500, start, start + step); ctx.closePath(); }
       ctx.fillStyle = entries.length ? slice.bg : emptyColor; ctx.fill();
       ctx.strokeStyle = lineColor; ctx.lineWidth = 4; ctx.stroke();
       if (entries.length) {
@@ -124,7 +128,7 @@
     $('pick').firstChild.textContent = busy ? 'Picking… ' : lastOne ? 'Reveal the last one ' : 'Pick someone ';
     $('wheel-hub').classList.toggle('inactive', $('pick').disabled);
     $('wheel-hub').classList.toggle('pulse', lastOne);
-    $('remaining').textContent = !names.length ? 'Add at least one name to get rolling.' : !active.length ? 'Everyone’s away. Check a name to include them.' : !entries.length ? 'Everyone’s had a turn. Start fresh for another round.' : lastOne ? `Only ${entries[0]} is left. Spin to wrap up the round.` : $('no-repeat').checked ? `${entries.length} of ${active.length} people left this round` : `${active.length} ${active.length === 1 ? 'person' : 'people'} in the mix · repeats allowed`;
+    $('remaining').textContent = !names.length ? 'Add at least one name to get rolling.' : !active.length ? 'Everyone’s away. Check a name to include them.' : !entries.length ? 'Everyone’s had a turn. Start fresh for another round.' : lastOne ? `Only ${entries[0]} is left. Click to wrap up the round.` : $('no-repeat').checked ? `${entries.length} of ${active.length} people left this round` : `${active.length} ${active.length === 1 ? 'person' : 'people'} in the mix · repeats allowed`;
     $('people').replaceChildren(...names.map(name => {
       const label = document.createElement('label');
       label.className = `person${absent.has(name) ? ' absent' : ''}${history.includes(name) ? ' picked' : ''}`;
@@ -245,6 +249,22 @@
     const rigged = rigIndex !== -1;
     const index = rigged ? rigIndex : randomIndex(entries.length);
     const name = entries[index];
+    const lastOne = entries.length === 1 && history.length > 0;
+    // Shows the winner card, then closes it and moves on to the next pool.
+    const reveal = () => {
+      $('result-label').textContent = rigged ? 'THE FLOOR IS YOURS, (RIGGED 😈)' : 'THE FLOOR IS YOURS,'; $('result').textContent = name;
+      $('winner-name').textContent = name;
+      $('winner-caption').textContent = rigged ? 'Totally random. Honest. 😈' : lastOne ? 'Last one standing 🏁' : 'Your turn to shine.';
+      $('winner-popup').hidden = false;
+      wobblePointer(); launchConfetti();
+      setTimeout(() => {
+        stopConfetti();
+        $('winner-popup').hidden = true;
+        finish(name);
+      }, 3200);
+    };
+    // Only one name left: nothing to spin for, so the card comes straight out.
+    if (entries.length === 1) { busy = true; render(); reveal(); return; }
     // The pointer is on the left (270 degrees clockwise from the top), so the winning slice's centre must end up at 9 o'clock.
     const target = 360 * 5 + (270 - (index + .5) * 360 / entries.length);
     restAngle = target * Math.PI / 180;
@@ -255,16 +275,7 @@
     animation.onfinish = () => {
       canvas.style.transform = `rotate(${target}deg)`;
       animation.cancel();
-      $('result-label').textContent = rigged ? 'THE FLOOR IS YOURS, (RIGGED 😈)' : 'THE FLOOR IS YOURS,'; $('result').textContent = name;
-      $('winner-name').textContent = name;
-      $('winner-caption').textContent = rigged ? 'Totally random. Honest. 😈' : 'Your turn to shine.';
-      $('winner-popup').hidden = false;
-      wobblePointer(); launchConfetti();
-      setTimeout(() => {
-        stopConfetti();
-        $('winner-popup').hidden = true;
-        finish(name);
-      }, 3200);
+      reveal();
     };
   });
 
