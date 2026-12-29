@@ -12,25 +12,37 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <div class="shell">
-    <header><a class="brand" href="./"><span class="brand-icon" aria-hidden="true">✳</span> Name Picker</a><div class="header-right"><div class="themes" role="group" aria-label="Colour theme"><button type="button" class="theme-btn" data-theme="default" aria-pressed="false" aria-label="Ember colours" title="Ember"></button><button type="button" class="theme-btn" data-theme="argentina" aria-pressed="false" aria-label="Albiceleste colours (Argentina)" title="Albiceleste"></button><button type="button" class="theme-btn" data-theme="portugal" aria-pressed="false" aria-label="Fado colours (Portugal)" title="Fado"></button><button type="button" class="theme-btn" data-theme="hungary" aria-pressed="false" aria-label="Paprika colours (Hungary)" title="Paprika"></button><button type="button" class="theme-btn" data-theme="random" aria-pressed="false" aria-label="Random colours on every visit" title="Random colours on every visit"><span aria-hidden="true">🎲</span></button><span id="theme-note" class="sr-only" role="status"></span></div><span class="local-badge"><span aria-hidden="true">●</span> Just in your browser</span></div></header>
-    <div class="flag-bar" aria-hidden="true"></div>
-    <main>
-      <div class="intro"><p class="eyebrow">A LITTLE SPIN FOR YOUR DAILY</p><h1>Who’s next<span>?</span></h1><p>One less decision. Everyone gets a turn.</p></div>
-      <div class="workspace">
-        <section class="picker" aria-label="Name wheel">
-          <div class="wheel-wrap"><div class="pointer" aria-hidden="true"></div><canvas id="wheel" width="1000" height="1000" aria-label="Wheel showing the people available to pick"></canvas><div id="wheel-hub" class="wheel-center" aria-hidden="true">✳</div></div>
-          <div class="result" role="status" aria-live="polite"><p id="result-label">THE FLOOR IS YOURS,</p><h2 id="result">Add your people</h2></div>
-          <button class="pick-button" id="pick" disabled>Pick someone <span aria-hidden="true">↗</span></button>
-          <p class="remaining" id="remaining">Add at least one name to get rolling.</p>
-        </section>
-        <aside class="panel" aria-label="People and settings">
+  <header>
+    <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">✳</span> Name Picker</a>
+    <div class="themes" role="group" aria-label="Colour theme">
+      <button type="button" class="theme-btn" data-theme="noir" data-tip="Noir · near-black with a lime accent" aria-pressed="false" aria-label="Noir colours"></button>
+      <button type="button" class="theme-btn" data-theme="default" data-tip="Ember · warm midnight blue and amber" aria-pressed="false" aria-label="Ember colours"></button>
+      <button type="button" class="theme-btn" data-theme="argentina" data-tip="Albiceleste · sky blue, white and sun gold" aria-pressed="false" aria-label="Albiceleste colours (Argentina)"></button>
+      <button type="button" class="theme-btn" data-theme="portugal" data-tip="Fado · deep green, red and gold" aria-pressed="false" aria-label="Fado colours (Portugal)"></button>
+      <button type="button" class="theme-btn" data-theme="hungary" data-tip="Paprika · forest green, red and white" aria-pressed="false" aria-label="Paprika colours (Hungary)"></button>
+      <button type="button" class="theme-btn" data-theme="random" data-tip="Random · a new colour scheme on every visit" aria-pressed="false" aria-label="Random colours on every visit"><span aria-hidden="true">🎲</span></button>
+      <span id="theme-note" class="sr-only" role="status"></span>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="copy">
+      <div class="lead">
+        <div class="headline" role="status" aria-live="polite"><p class="eyebrow" id="result-label">A LITTLE SPIN FOR YOUR DAILY</p><h1 id="result">Who’s next<span class="q">?</span></h1></div>
+        <p class="sub">One less decision. Everyone gets a turn.</p>
+        <div class="pickrow"><button class="pick-button" id="pick" disabled>Pick someone <span aria-hidden="true">↗</span></button><p class="remaining" id="remaining">Add at least one name to get rolling.</p></div>
+      </div>
+      <aside class="panel" aria-label="People and settings">
+        <div class="panel-main">
           <div class="panel-heading"><h2>Your people</h2><span class="count" id="count">0 people</span></div>
-          <label class="field-label" for="names">One name per line. Everyone’s welcome.</label>
+          <label class="field-label" for="names">One name per line. Untick a name to skip them.</label>
           <textarea id="names" rows="6" placeholder="Alex&#10;Jamie&#10;Morgan&#10;…" spellcheck="false" maxlength="12000"></textarea>
           <div class="list-actions"><button class="text-button" id="example">Try example names</button><button class="text-button muted" id="clear">Clear</button></div>
           <p id="input-note" class="input-note" role="status"></p>
           <div id="people" class="people" aria-label="Attendance"></div>
+          <div class="round-heading"><h3>This round</h3><button class="text-button" id="reset">Start fresh ↺</button></div>
+          <ol id="history" class="history" aria-label="Names picked this round"></ol><p id="empty-history" class="empty-history">A clean slate. Let the wheel decide.</p>
+        </div>
+        <div class="panel-side">
           <div class="settings">
             <label class="setting"><span><strong>Everyone gets a turn</strong><small>Skip names already picked this round</small></span><input id="no-repeat" type="checkbox" checked><span class="toggle" aria-hidden="true"></span></label>
             <label class="setting"><span><strong>Remember my list</strong><small>Save names and attendance on this device</small></span><input id="remember" type="checkbox"><span class="toggle" aria-hidden="true"></span></label>
@@ -38,8 +50,6 @@
             <div id="rig-row" class="rig-row" hidden><label class="sr-only" for="rig-who">Who gets picked first</label><select id="rig-who"></select></div>
             <p id="storage-note" class="input-note" role="status"></p>
           </div>
-          <div class="round-heading"><h3>This round</h3><button class="text-button" id="reset">Start fresh ↺</button></div>
-          <ol id="history" class="history" aria-label="Names picked this round"></ol><p id="empty-history" class="empty-history">A clean slate. Let the wheel decide.</p>
           <details class="stats" id="stats-box">
             <summary>Is it random enough? 📊</summary>
             <p id="stats-summary" class="stats-summary">No picks yet.</p>
@@ -47,20 +57,16 @@
             <p class="stats-hint">Bar = share of all picks. The tick marks the fair share if everyone were picked equally.</p>
             <button class="text-button muted" id="reset-stats">Reset stats</button>
           </details>
-        </aside>
-      </div>
-    </main>
-    <div id="winner-popup" class="winner-popup" hidden aria-hidden="true">
-      <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
-      <div class="winner-card">
-        <span class="winner-ring" aria-hidden="true"></span>
-        <span class="winner-spark" aria-hidden="true">✳</span>
-        <p>The floor is yours,</p>
-        <div id="winner-name" class="winner-name"></div>
-        <span id="winner-caption" class="winner-caption">Your turn to shine.</span>
-      </div>
+        </div>
+      </aside>
     </div>
-    <footer><span>A fair turn, a little fun.</span><span>No accounts. No tracking. Names stay here.</span></footer>
+    <section class="picker" aria-label="Name wheel">
+      <div class="wheel-wrap"><div class="pointer" aria-hidden="true"></div><canvas id="wheel" width="1000" height="1000" aria-label="Wheel showing the people available to pick"></canvas><div id="wheel-hub" class="wheel-center" aria-hidden="true">✳</div></div>
+    </section>
+  </main>
+  <div id="winner-popup" class="winner-popup" aria-hidden="true">
+    <div class="winner-inner"><small>THE FLOOR IS YOURS,</small><b id="winner-name"></b><em id="winner-caption">Your turn to shine.</em><span class="winner-hint">Click anywhere to continue</span></div>
   </div>
+  <footer><span>A fair turn, a little fun.</span><span>No accounts. No tracking. Names stay in your browser.</span><span>Danny Molnar, for SoSafe. Any resemblance to a fair draw is entirely intentional.</span></footer>
 </body>
 </html>
