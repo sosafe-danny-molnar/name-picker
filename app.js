@@ -6,27 +6,32 @@
   const STORAGE_KEY = 'name-picker:v1';
   const THEME_KEY = 'name-picker:theme'; // appearance only (no names), so it is kept even when "Remember my list" is off
   const light = '#ffffff', dark = '#08203a';
-  // Wheel slices ({ bg, ink }) and confetti per theme. The page colours live in style.css.
+  // Wheel slices ({ bg, ink }) and the highlight for the winning slice ({ bg, ink }) per theme. The page colours live in style.css.
   const THEMES = {
+    noir: {
+      name: 'Noir',
+      slices: [['#1f3326', '#d9f5df'], ['#253046', '#dbe6ff'], ['#3a2742', '#f2dcff'], ['#3a3524', '#f5ecc2'], ['#1f3a3a', '#d1f4f2'], ['#432a25', '#ffdfd6']].map(([bg, ink]) => ({ bg, ink })),
+      hi: { bg: '#9bc53d', ink: '#0d1500' }
+    },
     default: {
       name: 'Ember',
       slices: ['#a3283d', '#1f7a57', '#2a4390', '#b07410', '#14707a', '#7a2f6e'].map(bg => ({ bg, ink: light })),
-      confetti: ['#ffc857', '#ffd67e', '#ffffff', '#e0475c', '#2fa377', '#6f8cff', '#b07410']
+      hi: { bg: '#e0b04e', ink: '#2a1a00' }
     },
     argentina: {
       name: 'Albiceleste',
       slices: [{ bg: '#74acdf', ink: dark }, { bg: '#ffffff', ink: dark }, { bg: '#f6b40e', ink: '#2a1a00' }],
-      confetti: ['#74acdf', '#9cc6ec', '#ffffff', '#f6b40e', '#ffd36a']
+      hi: { bg: '#4f8ec9', ink: '#ffffff' }
     },
     portugal: {
       name: 'Fado',
       slices: [{ bg: '#d62839', ink: light }, { bg: '#0b7a3e', ink: light }, { bg: '#f4c430', ink: '#2a1a00' }],
-      confetti: ['#d62839', '#ff5d6c', '#0b7a3e', '#2fb36b', '#f4c430', '#ffffff']
+      hi: { bg: '#e8b92a', ink: '#2a1a00' }
     },
     hungary: {
       name: 'Paprika',
       slices: [{ bg: '#ce2939', ink: light }, { bg: '#ffffff', ink: '#14301f' }, { bg: '#477050', ink: light }],
-      confetti: ['#ce2939', '#ff7b87', '#ffffff', '#477050', '#6fb487']
+      hi: { bg: '#d44a58', ink: '#ffffff' }
     }
   };
   let theme = 'default'; // the palette on screen
@@ -46,7 +51,19 @@
   let stats = {}; // picks per name; kept in memory, saved only when "Remember my list" is on
   let animation;
   let restAngle = 0; // where the wheel will stop (radians); labels are oriented for that resting position
+  let highlight = -1; // index of the winning slice once the wheel has stopped (the others dim)
+  let closeWinner = null; // closes the winner takeover when it is showing
   const available = () => names.filter(name => !absent.has(name) && (!$('no-repeat').checked || !history.includes(name)));
+
+  // The big headline: an eyebrow line and the h1. Idle it reads "Who's next?"; after a pick it becomes the winner's name.
+  function headline(label, text) {
+    $('result-label').textContent = label;
+    if (text) $('result').textContent = text;
+    else {
+      const q = document.createElement('span'); q.className = 'q'; q.textContent = '?';
+      $('result').replaceChildren('Who’s next', q);
+    }
+  }
 
   function parse(value) {
     const all = value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
@@ -88,30 +105,43 @@
     }
   }
 
+  // The canvas is drawn at its on-screen size times the pixel ratio so labels stay sharp; all coordinates below are in a 1000 x 1000 space.
+  function fitCanvas() {
+    const px = Math.round(canvas.clientWidth * (window.devicePixelRatio || 1));
+    if (px && canvas.width !== px) { canvas.width = px; canvas.height = px; }
+    ctx.setTransform(canvas.width / 1000, 0, 0, canvas.width / 1000, 0, 0);
+  }
+
   function draw() {
+    fitCanvas();
     const entries = available();
     const total = entries.length || 8;
     const step = Math.PI * 2 / total;
     ctx.clearRect(0, 0, 1000, 1000);
     const lineColor = cssVar('--bg'), emptyColor = cssVar('--surface-2');
+    const hi = palette().hi;
     for (let i = 0; i < total; i++) {
       const slice = sliceStyle(i, total);
+      const on = i === highlight, dim = highlight >= 0 && !on;
       // A lone name is a plain disc with its label upright at the pointer (no seam line).
       const single = entries.length === 1;
       const start = (single ? 0 : -Math.PI / 2) + step * i;
       ctx.beginPath();
       if (single) ctx.arc(500, 500, 500, 0, Math.PI * 2);
       else { ctx.moveTo(500, 500); ctx.arc(500, 500, 500, start, start + step); ctx.closePath(); }
-      ctx.fillStyle = entries.length ? slice.bg : emptyColor; ctx.fill();
-      ctx.strokeStyle = lineColor; ctx.lineWidth = 4; ctx.stroke();
+      ctx.globalAlpha = dim ? .35 : 1;
+      ctx.fillStyle = entries.length ? (on ? hi.bg : slice.bg) : emptyColor; ctx.fill();
+      ctx.strokeStyle = lineColor; ctx.lineWidth = 5; ctx.stroke();
+      ctx.globalAlpha = 1;
       if (entries.length) {
         // The pointer sits on the left. Slices that end up in the left half are flipped 180 degrees so no label rests upside down.
         const mid = start + step / 2, flip = Math.cos(mid + restAngle) < -1e-9;
         ctx.save(); ctx.translate(500, 500); ctx.rotate(flip ? mid + Math.PI : mid);
-        ctx.textAlign = flip ? 'left' : 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = slice.ink;
-        ctx.font = `700 ${total > 30 ? 30 : total > 16 ? 42 : total > 8 ? 56 : 66}px system-ui, sans-serif`;
+        ctx.textAlign = flip ? 'left' : 'right'; ctx.textBaseline = 'middle';
+        ctx.globalAlpha = dim ? .45 : 1; ctx.fillStyle = on ? hi.ink : slice.ink;
+        ctx.font = `750 ${total > 24 ? 32 : total > 14 ? 48 : total > 9 ? 62 : 76}px system-ui, sans-serif`;
         let label = entries[i];
-        while (ctx.measureText(label).width > 340 && label.length > 1) label = label.slice(0, -1);
+        while (ctx.measureText(label).width > 370 && label.length > 1) label = label.slice(0, -1);
         if (label !== entries[i]) label = label.slice(0, -1) + '…';
         ctx.fillText(label, flip ? -465 : 465, 0); ctx.restore();
       }
@@ -184,50 +214,25 @@
     return value[0] % length;
   }
 
-  // Silent celebration: a short confetti burst on a full-screen canvas.
-  const confettiCanvas = $('confetti');
-  const confettiCtx = confettiCanvas.getContext('2d');
-  let confettiFrame;
-
-  function stopConfetti() {
-    cancelAnimationFrame(confettiFrame);
-    confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
-  }
-
-  function launchConfetti() {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = window.innerWidth, h = window.innerHeight;
-    confettiCanvas.width = w * dpr; confettiCanvas.height = h * dpr;
-    confettiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const confettiColors = palette().confetti;
-    const rand = (min, max) => min + Math.random() * (max - min);
-    const burst = (x, y, count, spread) => Array.from({ length: count }, () => {
-      const angle = -Math.PI / 2 + rand(-spread, spread);
-      const speed = rand(9, 22);
-      return { x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, size: rand(6, 12), rot: rand(0, 6.28), vr: rand(-.3, .3), color: confettiColors[Math.floor(rand(0, confettiColors.length))], round: Math.random() < .3, wobble: rand(0, 6.28) };
-    });
-    const pieces = [...burst(w / 2, h * .55, 110, 1.1), ...burst(w * .15, h * .9, 40, .5), ...burst(w * .85, h * .9, 40, .5)];
-    const start = performance.now(), life = 3000;
-    const tick = now => {
-      const t = now - start;
-      confettiCtx.clearRect(0, 0, w, h);
-      for (const p of pieces) {
-        p.vy += .35; p.vx *= .985; p.vy *= .985; p.x += p.vx + Math.sin(p.wobble += .08) * .8; p.y += p.vy; p.rot += p.vr;
-        confettiCtx.save(); confettiCtx.globalAlpha = Math.max(0, Math.min(1, (life - t) / 700));
-        confettiCtx.translate(p.x, p.y); confettiCtx.rotate(p.rot); confettiCtx.fillStyle = p.color;
-        if (p.round) { confettiCtx.beginPath(); confettiCtx.arc(0, 0, p.size / 2, 0, 6.28); confettiCtx.fill(); }
-        else confettiCtx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
-        confettiCtx.restore();
-      }
-      if (t < life) confettiFrame = requestAnimationFrame(tick); else stopConfetti();
-    };
-    confettiFrame = requestAnimationFrame(tick);
-  }
-
   function wobblePointer() {
     const pointer = document.querySelector('.pointer');
     pointer.classList.remove('tick'); void pointer.offsetWidth; pointer.classList.add('tick');
+  }
+
+  // The winner takeover: a dark flood opens from the wheel. Click, Enter, Space or Esc closes it (it also closes by itself after a while).
+  function showWinner(name, caption, done) {
+    const popup = $('winner-popup'), opened = performance.now();
+    $('winner-name').textContent = name; $('winner-caption').textContent = caption;
+    popup.classList.add('on'); popup.setAttribute('aria-hidden', 'false');
+    wobblePointer();
+    const timer = setTimeout(() => close(true), 8000);
+    function close(force) {
+      if (!force && performance.now() - opened < 500) return; // ignore the click or key press that started the pick
+      clearTimeout(timer); closeWinner = null;
+      popup.classList.remove('on'); popup.setAttribute('aria-hidden', 'true');
+      done();
+    }
+    closeWinner = close;
   }
 
   function finish(name) {
@@ -238,8 +243,9 @@
     if (history.length > 200) history.shift();
     busy = false;
     // Prepare the next pool after the winner popup closes.
-    restAngle = 0; render();
+    restAngle = 0; highlight = -1; render();
     rotation = 0; canvas.style.transform = 'rotate(0deg)';
+    if (!$('pick').disabled) $('pick').focus({ preventScroll: true });
   }
 
   $('pick').addEventListener('click', () => {
@@ -250,32 +256,26 @@
     const index = rigged ? rigIndex : randomIndex(entries.length);
     const name = entries[index];
     const lastOne = entries.length === 1 && history.length > 0;
-    // Shows the winner card, then closes it and moves on to the next pool.
+    const caption = rigged ? 'Totally random. Honest. 😈' : lastOne ? 'Last one standing 🏁' : 'Your turn to shine.';
+    // Names the winner in the headline, then shows the takeover; closing it moves on to the next pool.
     const reveal = () => {
-      $('result-label').textContent = rigged ? 'THE FLOOR IS YOURS, (RIGGED 😈)' : 'THE FLOOR IS YOURS,'; $('result').textContent = name;
-      $('winner-name').textContent = name;
-      $('winner-caption').textContent = rigged ? 'Totally random. Honest. 😈' : lastOne ? 'Last one standing 🏁' : 'Your turn to shine.';
-      $('winner-popup').hidden = false;
-      wobblePointer(); launchConfetti();
-      setTimeout(() => {
-        stopConfetti();
-        $('winner-popup').hidden = true;
-        finish(name);
-      }, 3200);
+      headline(rigged ? 'THE FLOOR IS YOURS, (RIGGED 😈)' : 'THE FLOOR IS YOURS,', name);
+      showWinner(name, caption, () => finish(name));
     };
-    // Only one name left: nothing to spin for, so the card comes straight out.
-    if (entries.length === 1) { busy = true; render(); reveal(); return; }
+    // Only one name left: nothing to spin for, so the takeover comes straight out.
+    if (entries.length === 1) { busy = true; highlight = 0; render(); reveal(); return; }
     // The pointer is on the left (270 degrees clockwise from the top), so the winning slice's centre must end up at 9 o'clock.
     const target = 360 * 5 + (270 - (index + .5) * 360 / entries.length);
     restAngle = target * Math.PI / 180;
     busy = true; render();
-    $('result-label').textContent = 'A LITTLE SUSPENSE…'; $('result').textContent = 'Round and round';
+    $('result-label').textContent = 'A LITTLE SUSPENSE…';
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     animation = canvas.animate([{ transform: `rotate(${rotation}deg)` }, { transform: `rotate(${target}deg)` }], { duration: reduceMotion ? 0 : 3600, easing: 'cubic-bezier(.12,.65,.12,1)', fill: 'forwards' });
     animation.onfinish = () => {
       canvas.style.transform = `rotate(${target}deg)`;
       animation.cancel();
-      reveal();
+      highlight = index; draw(); // light up the winning slice for a beat before the takeover
+      setTimeout(reveal, reduceMotion ? 0 : 700);
     };
   });
 
@@ -286,8 +286,7 @@
     history = history.filter(name => names.includes(name));
     stats = Object.fromEntries(Object.entries(stats).filter(([name]) => names.includes(name)));
     $('input-note').textContent = [parsed.duplicates ? 'Duplicate names count once. Use an initial for people with the same name.' : '', parsed.overflow ? 'The first 100 unique names are included.' : ''].filter(Boolean).join(' ');
-    $('result-label').textContent = 'READY WHEN YOU ARE';
-    $('result').textContent = names.length ? 'Give it a spin' : 'Add your people';
+    if (names.length) headline('A LITTLE SPIN FOR YOUR DAILY'); else headline('NO ONE HERE YET', 'Add your people');
     persist(); render();
   }
   document.querySelectorAll('.theme-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -296,6 +295,12 @@
   }));
   // The hub in the middle of the wheel is a mouse and touch shortcut for the Pick button (which stays the keyboard route).
   $('wheel-hub').addEventListener('click', () => { if (!$('pick').disabled) $('pick').click(); });
+  $('winner-popup').addEventListener('click', () => { if (closeWinner) closeWinner(false); });
+  document.addEventListener('keydown', event => {
+    if (!closeWinner || event.repeat || !['Escape', 'Enter', ' '].includes(event.key)) return;
+    event.preventDefault(); closeWinner(false);
+  });
+  addEventListener('resize', draw);
   $('names').addEventListener('input', updateNames);
   $('no-repeat').addEventListener('change', () => { persist(); render(); });
   $('rig').addEventListener('change', render);
@@ -303,7 +308,7 @@
   $('remember').addEventListener('change', persist);
   $('example').addEventListener('click', () => { $('names').value = 'Alex\nJamie\nMorgan\nSam\nTaylor\nRobin'; absent.clear(); history = []; stats = {}; updateNames(); });
   $('clear').addEventListener('click', () => { $('names').value = ''; absent.clear(); history = []; stats = {}; updateNames(); });
-  $('reset').addEventListener('click', () => { history = []; $('result-label').textContent = 'A BRAND NEW ROUND'; $('result').textContent = names.length ? 'Who’s next?' : 'Add your people'; render(); });
+  $('reset').addEventListener('click', () => { history = []; if (names.length) headline('A BRAND NEW ROUND'); else headline('NO ONE HERE YET', 'Add your people'); render(); });
 
   let startMode = 'default';
   try {
@@ -315,7 +320,7 @@
       stats = Object.fromEntries(names.filter(name => Number.isInteger(savedStats[name]) && savedStats[name] > 0).map(name => [name, savedStats[name]]));
       if (typeof saved.theme === 'string' && Object.hasOwn(THEMES, saved.theme)) startMode = saved.theme; // older saves kept the theme here
       $('names').value = names.join('\n'); $('remember').checked = true; $('no-repeat').checked = saved.noRepeat !== false;
-      $('result-label').textContent = 'WELCOME BACK'; $('result').textContent = names.length ? 'Give it a spin' : 'Add your people';
+      if (names.length) headline('WELCOME BACK'); else headline('NO ONE HERE YET', 'Add your people');
     }
   } catch { /* Storage is optional; the picker still works without it. */ }
   try {
@@ -324,4 +329,5 @@
   } catch { /* Storage is optional. */ }
   setThemeMode(startMode, false);
   render();
+  if (!$('pick').disabled) $('pick').focus({ preventScroll: true });
 })();
