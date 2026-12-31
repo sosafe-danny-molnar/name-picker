@@ -219,20 +219,108 @@
     pointer.classList.remove('tick'); void pointer.offsetWidth; pointer.classList.add('tick');
   }
 
-  // The winner takeover: a dark flood opens from the wheel. Click, Enter, Space or Esc closes it (it also closes by itself after a while).
-  function showWinner(name, caption, done) {
-    const popup = $('winner-popup'), opened = performance.now();
-    $('winner-name').textContent = name; $('winner-caption').textContent = caption;
+  // Confetti: a one-off burst on its own full-screen canvas, in the colours of the current theme.
+  const confettiCanvas = $('confetti'), cctx = confettiCanvas.getContext('2d');
+  let confettiParts = [], confettiLoop = false;
+  function stopConfetti() { confettiParts = []; cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height); }
+  // Adds a burst to the confetti in the air (a second burst does not cut off the first).
+  function burst(x, y, count) {
+    const dpr = window.devicePixelRatio || 1;
+    if (confettiCanvas.width !== Math.round(innerWidth * dpr) || confettiCanvas.height !== Math.round(innerHeight * dpr)) {
+      confettiCanvas.width = Math.round(innerWidth * dpr); confettiCanvas.height = Math.round(innerHeight * dpr);
+    }
+    const bright = [cssVar('--accent'), cssVar('--accent-strong'), palette().hi.bg, cssVar('--fname'), '#ffffff'];
+    const colors = theme === 'noir' ? bright : bright.concat(palette().slices.map(slice => slice.bg));
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2, speed = 6 + Math.random() * 15;
+      confettiParts.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 6, w: 7 + Math.random() * 8, h: 4 + Math.random() * 6, rot: Math.random() * 6.28, spin: (Math.random() - .5) * .45, color: colors[i % colors.length], age: 0, life: 110 + Math.random() * 90 });
+    }
+    if (confettiLoop) return;
+    confettiLoop = true;
+    let last = performance.now();
+    (function frame(now) {
+      const k = Math.min(3, (now - last) / 16.67); last = now;
+      cctx.setTransform(dpr, 0, 0, dpr, 0, 0); cctx.clearRect(0, 0, innerWidth, innerHeight);
+      confettiParts = confettiParts.filter(p => p.age < p.life);
+      for (const p of confettiParts) {
+        p.age += k;
+        p.vx *= Math.pow(.985, k); p.vy = p.vy * Math.pow(.985, k) + .3 * k;
+        p.x += p.vx * k; p.y += p.vy * k; p.rot += p.spin * k;
+        cctx.globalAlpha = Math.max(0, Math.min(1, (p.life - p.age) / 35));
+        cctx.save(); cctx.translate(p.x, p.y); cctx.rotate(p.rot); cctx.fillStyle = p.color; cctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); cctx.restore();
+      }
+      cctx.globalAlpha = 1;
+      if (confettiParts.length) requestAnimationFrame(frame); else { cctx.clearRect(0, 0, innerWidth, innerHeight); confettiLoop = false; }
+    })(last);
+  }
+
+  // The winner takeover: the name grows out of its slice on the wheel while a dark flood opens from that spot. Click, Enter, Space or Esc closes it (it also closes by itself after a while).
+  function showWinner(name, caption, done, big) {
+    const popup = $('winner-popup'), nameEl = $('winner-name'), opened = performance.now();
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    nameEl.textContent = name; $('winner-caption').textContent = caption;
+    // The winning slice sits at 9 o'clock on the wheel; its label is about 60% of the way out from the hub.
+    const wheel = canvas.getBoundingClientRect();
+    const ox = wheel.left + wheel.width * .2, oy = wheel.top + wheel.height / 2;
+    popup.style.setProperty('--ox', `${Math.round(ox)}px`); popup.style.setProperty('--oy', `${Math.round(oy)}px`);
     popup.classList.add('on'); popup.setAttribute('aria-hidden', 'false');
     wobblePointer();
-    const timer = setTimeout(() => close(true), 8000);
+    if (!reduceMotion) {
+      const box = nameEl.getBoundingClientRect();
+      const cx = box.left + box.width / 2, cy = box.top + box.height / 2; // the resting centre of the name, measured before it moves
+      const dx = ox - cx, dy = oy - cy;
+      nameEl.animate([
+        { transform: `translate(${dx}px, ${dy}px) scale(.3)`, opacity: 0 },
+        { opacity: 1, offset: .2 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 }
+      ], { duration: 900, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      popup.querySelectorAll('small, em, .winner-hint').forEach(el => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: 500, easing: 'ease-out', fill: 'backwards' }));
+      setTimeout(() => {
+        if (closeWinner === null) return;
+        burst(cx, cy, big ? 220 : 150);
+        if (big) setTimeout(() => { if (closeWinner !== null) burst(cx, cy, 120); }, 350);
+      }, 600);
+    }
+    const timer = setTimeout(() => close(true), reduceMotion ? 8000 : big ? 6000 : 5000); // a moment after the confetti has settled
     function close(force) {
       if (!force && performance.now() - opened < 500) return; // ignore the click or key press that started the pick
-      clearTimeout(timer); closeWinner = null;
+      clearTimeout(timer); closeWinner = null; stopConfetti();
       popup.classList.remove('on'); popup.setAttribute('aria-hidden', 'true');
       done();
     }
     closeWinner = close;
+  }
+
+  // The pointer flicks every time a slice boundary passes it, like the flapper on a real prize wheel.
+  function tickPointer(anim, step, from) {
+    const pointer = document.querySelector('.pointer');
+    let flick, lastTick = performance.now(), rot = from, lastAngle = from;
+    let lastIndex = Math.floor((270 - rot) / step);
+    (function frame(now) {
+      if (anim.playState !== 'running') return;
+      const m = new DOMMatrix(getComputedStyle(canvas).transform);
+      const angle = Math.atan2(m.b, m.a) * 180 / Math.PI;
+      rot += ((angle - lastAngle + 540) % 360) - 180; lastAngle = angle; // unwrap to a running total of degrees turned
+      const index = Math.floor((270 - rot) / step);
+      if (index < lastIndex) {
+        const gap = now - lastTick; lastTick = now;
+        if (flick) flick.cancel();
+        flick = pointer.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(-18deg)', offset: .3 }, { transform: 'rotate(0deg)' }], { duration: Math.max(40, Math.min(150, gap * .9)), easing: 'ease-out' });
+      }
+      lastIndex = index;
+      requestAnimationFrame(frame);
+    })(lastTick);
+  }
+
+  // Captions under the winner's name; never the same line twice in a row.
+  const CAPTIONS = ['Your turn to shine.', 'The wheel has spoken.', 'Statistically inevitable.', 'Fate, with a little maths.', 'No appeals.', 'Chosen by physics.', 'Please hold your applause.', 'Lucky you. Or not. We do not judge.'];
+  let lastCaption = '';
+  function pickCaption(name, rigged, lastOne) {
+    if (rigged) return 'Totally random. Honest. 😈';
+    if (lastOne) return 'Last one standing 🏁';
+    if (history[history.length - 1] === name) return 'Back to back. The wheel has favourites.';
+    const pool = CAPTIONS.filter(c => c !== lastCaption);
+    return lastCaption = pool[Math.floor(Math.random() * pool.length)];
   }
 
   function finish(name) {
@@ -246,6 +334,18 @@
     restAngle = 0; highlight = -1; render();
     rotation = 0; canvas.style.transform = 'rotate(0deg)';
     if (!$('pick').disabled) $('pick').focus({ preventScroll: true });
+    dealLastName();
+  }
+
+  // The last name is dealt in: the lone disc rolls in from the right edge of the screen, like the last card of the round.
+  function dealLastName() {
+    const left = names.filter(n => !absent.has(n));
+    if (!$('no-repeat').checked || available().length !== 1 || left.length < 2) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    canvas.animate([
+      { transform: 'translateX(70%) rotate(150deg) scale(.8)', opacity: 0 },
+      { transform: 'translateX(0) rotate(0deg) scale(1)', opacity: 1 }
+    ], { duration: 800, delay: 200, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'backwards' });
   }
 
   $('pick').addEventListener('click', () => {
@@ -256,11 +356,11 @@
     const index = rigged ? rigIndex : randomIndex(entries.length);
     const name = entries[index];
     const lastOne = entries.length === 1 && history.length > 0;
-    const caption = rigged ? 'Totally random. Honest. 😈' : lastOne ? 'Last one standing 🏁' : 'Your turn to shine.';
+    const caption = pickCaption(name, rigged, lastOne);
     // Names the winner in the headline, then shows the takeover; closing it moves on to the next pool.
     const reveal = () => {
       headline(rigged ? 'THE FLOOR IS YOURS, (RIGGED 😈)' : 'THE FLOOR IS YOURS,', name);
-      showWinner(name, caption, () => finish(name));
+      showWinner(name, caption, () => finish(name), lastOne);
     };
     // Only one name left: nothing to spin for, so the takeover comes straight out.
     if (entries.length === 1) { busy = true; highlight = 0; render(); reveal(); return; }
@@ -271,6 +371,7 @@
     $('result-label').textContent = 'A LITTLE SUSPENSE…';
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     animation = canvas.animate([{ transform: `rotate(${rotation}deg)` }, { transform: `rotate(${target}deg)` }], { duration: reduceMotion ? 0 : 3600, easing: 'cubic-bezier(.12,.65,.12,1)', fill: 'forwards' });
+    if (!reduceMotion) tickPointer(animation, 360 / entries.length, rotation);
     animation.onfinish = () => {
       canvas.style.transform = `rotate(${target}deg)`;
       animation.cancel();

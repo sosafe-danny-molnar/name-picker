@@ -97,7 +97,7 @@
   --fname:#bfe36a;
 }
 *{box-sizing:border-box}
-:root{--D:min(104vh,90vw)}
+:root{--D:min(92vh,80vw)}
 html{scroll-behavior:smooth}
 body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,var(--bg-glow) 0,var(--bg) 60%) fixed,var(--bg);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh;overflow-x:hidden}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -210,8 +210,9 @@ button:focus-visible,textarea:focus-visible,.person:has(input:focus-visible){out
 button:disabled,textarea:disabled,.setting:has(input:disabled),.person:has(input:disabled){cursor:default;opacity:.6}
 
 /* winner takeover: a dark flood opens from the wheel, with the name huge in the middle */
-.winner-popup{position:fixed;inset:0;z-index:20;background:var(--fbg);color:var(--fink);display:grid;place-items:center;text-align:center;clip-path:circle(0 at 52% 50%);pointer-events:none;transition:clip-path .7s cubic-bezier(.6,0,.2,1);cursor:pointer}
-.winner-popup.on{clip-path:circle(150% at 52% 50%);pointer-events:auto}
+.winner-popup{position:fixed;inset:0;z-index:20;background:var(--fbg);color:var(--fink);display:grid;place-items:center;text-align:center;clip-path:circle(0 at var(--ox,52%) var(--oy,50%));pointer-events:none;transition:clip-path .7s cubic-bezier(.6,0,.2,1);cursor:pointer}
+.winner-popup.on{clip-path:circle(150% at var(--ox,52%) var(--oy,50%));pointer-events:auto}
+#confetti{position:fixed;inset:0;width:100%;height:100%;z-index:21;pointer-events:none;border-radius:0;box-shadow:none}
 .winner-inner{padding:0 4vw;max-width:100%}
 .winner-inner small{display:block;letter-spacing:6px;font-size:clamp(12px,1.4vw,20px);margin-bottom:2vh;opacity:.7}
 .winner-inner b{display:block;color:var(--fname);font-family:Georgia,serif;font-weight:normal;font-size:clamp(56px,10vw,170px);line-height:1.1;letter-spacing:-.05em;overflow-wrap:anywhere}
